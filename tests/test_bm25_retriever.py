@@ -94,6 +94,8 @@ _FAKE_DB_ROWS = [
         "Khoản 1",
         None,
         "legal_text",
+        None,
+        [],
     ),
     (
         "chunk-002",
@@ -110,6 +112,8 @@ _FAKE_DB_ROWS = [
         "Khoản 1",
         None,
         "legal_text",
+        None,
+        [],
     ),
     (
         "chunk-003",
@@ -126,6 +130,8 @@ _FAKE_DB_ROWS = [
         "Khoản 1",
         None,
         "legal_text",
+        None,
+        [],
     ),
 ]
 
@@ -756,6 +762,8 @@ class TestEvaluationCompatibility(_BM25TestBase):
                 None,
                 None,
                 "legal_text",
+                None,
+                [],
             )
         ])
         with patch.object(rv, "_connect", return_value=fake_hnsw_conn):

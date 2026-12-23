@@ -1,4 +1,4 @@
-"""Vector retrieval component for the legal RAG chatbot.
+﻿"""Vector retrieval component for the legal RAG chatbot.
 
 Accepts a Vietnamese legal query, converts it to a 1024-dimensional vector
 using the currently selected embedding model, and performs cosine-similarity
@@ -10,7 +10,7 @@ variable (or the ``model_name`` constructor argument).  Retrieval
 automatically uses the corresponding embedding column and HNSW index so
 that vectors from different models cannot be accidentally mixed.
 
-This module is strictly a **retrieval baseline** — it does not implement hybrid
+This module is strictly a **retrieval baseline** – it does not implement hybrid
 search, RRF, re-ranking, or generation.
 
 Usage::
@@ -107,7 +107,9 @@ SELECT
     article,
     clause,
     point,
-    content_type
+    content_type,
+    question,
+    "references"
 FROM legal_chunks
 WHERE {column} IS NOT NULL
 ORDER BY {column} <=> %s::vector
@@ -329,6 +331,7 @@ class Retriever:
                 document_id, document_title, document_number,
                 source_type, document_role, authority_level,
                 retrieval_priority, chapter, article, clause, point, content_type,
+                question, references,
             ) = row
             results.append(
                 RetrievalResult(
@@ -351,6 +354,8 @@ class Retriever:
                         "clause": clause,
                         "point": point,
                         "content_type": content_type,
+                        "question": question,
+                        "references": references if references else [],
                     },
                 )
             )

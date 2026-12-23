@@ -1,4 +1,4 @@
-"""BM25 retriever for the legal RAG chatbot.
+﻿"""BM25 retriever for the legal RAG chatbot.
 
 Implements BM25 (Okapi BM25) as a standalone, embedding-model-independent
 retrieval algorithm operating on the existing legal chunk corpus in
@@ -160,7 +160,9 @@ SELECT
     article,
     clause,
     point,
-    content_type
+    content_type,
+    question,
+    "references"
 FROM legal_chunks
 ORDER BY chunk_id
 """
@@ -385,6 +387,7 @@ class BM25Retriever:
                 document_id, document_title, document_number,
                 source_type, document_role, authority_level,
                 retrieval_priority, chapter, article, clause, point, content_type,
+                question, references,
             ) = row
             tokens = self._tokenizer(text or "")
             entries.append(
@@ -405,6 +408,8 @@ class BM25Retriever:
                         "clause": clause,
                         "point": point,
                         "content_type": content_type,
+                        "question": question,
+                        "references": references if references else [],
                     },
                 )
             )

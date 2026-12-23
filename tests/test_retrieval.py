@@ -83,6 +83,8 @@ def _make_fake_psycopg_connect(rows=None):
                 None,                   # clause
                 None,                   # point
                 "legal_text",           # content_type
+                None,                   # question
+                [],                     # references
             )
         ]
 
@@ -296,11 +298,14 @@ class TestDatabaseInteraction(_RetrievalTestBase):
         # Provide multiple rows with decreasing similarity.
         rows = [
             ("c1", "text1", 0.95, "d1", "Title1", "N1", "core", "primary",
-             "primary_legal_source", 100, "Chương I", "Điều 1", None, None, "legal_text"),
+             "primary_legal_source", 100, "Chương I", "Điều 1", None, None,
+             "legal_text", None, []),
             ("c2", "text2", 0.80, "d1", "Title1", "N1", "core", "primary",
-             "primary_legal_source", 100, "Chương I", "Điều 2", None, None, "legal_text"),
+             "primary_legal_source", 100, "Chương I", "Điều 2", None, None,
+             "legal_text", None, []),
             ("c3", "text3", 0.65, "d1", "Title1", "N1", "core", "primary",
-             "primary_legal_source", 100, "Chương I", "Điều 3", None, None, "legal_text"),
+             "primary_legal_source", 100, "Chương I", "Điều 3", None, None,
+             "legal_text", None, []),
         ]
         fake_conn = _make_fake_psycopg_connect(rows=rows)
         with patch.object(rv, "_connect", return_value=fake_conn):
