@@ -1,6 +1,6 @@
 """Live retrieval evaluation script for the legal RAG chatbot (EvalQueryV2).
 
-Runs the full EvalQueryV2 benchmark (100 queries) through the Retriever and
+Runs the full EvalQueryV2 benchmark through the Retriever and
 produces a detailed ``.txt`` report under ``logs/``.
 
 Run from the repository root::
@@ -12,8 +12,8 @@ Run from the repository root::
 Dataset
 -------
 The evaluation dataset is ``EvalQueryV2`` defined in
-``scripts/evaluation/eval_queries_v2.py``.  It contains 100 queries spanning
-six categories: exact, semantic, contextual, multi_chunk, multi_document,
+``scripts/evaluation/eval_queries_v2.py``.  It spans six answerable
+categories: exact, semantic, contextual, multi_chunk, multi_document,
 complex_qa, plus out_of_scope and invalid queries.
 
 Ground truth
@@ -49,33 +49,51 @@ ROOT = SCRIPTS_DIR.parent
 
 if __package__:
     from .environment import load_dotenv as _load_env_file, require_database_url
-    from .evaluation.eval_queries_v2 import EVAL_QUERIES_V2
+    from .evaluation.eval_queries_v2 import (
+        EVAL_QUERIES_V2,
+        validate_dataset_against_corpus,
+    )
     from .evaluation.runner import QueryEvalRecordV2, run_evaluation_v2
     from .evaluation.reporting import render_full_report_v2
     from .evaluation.matching import _is_legal_source
     from .evaluation.metrics import _get_chunk_id
-    from .retrievers.hybrid import DEFAULT_FINAL_TOP_K
     from .retrievers.reranker import CrossEncoderReranker
     from .config import (
         CANDIDATE_K as DEFAULT_CANDIDATE_K,
+        EMBEDDING_MODEL as DEFAULT_EMBEDDING_MODEL,
+        EF_SEARCH as DEFAULT_EF_SEARCH,
+        EVALUATION_CUTOFFS,
+        MAX_EVALUATION_TOP_K,
+        MIN_GRADE as DEFAULT_MIN_GRADE,
         RRF_K as DEFAULT_RRF_K,
         RERANK_MODEL as DEFAULT_RERANK_MODEL,
         RERANK_TOP_K as DEFAULT_RERANK_TOP_K,
+        TOP_K as DEFAULT_TOP_K,
+        validate_evaluation_top_k,
     )
 else:
     from environment import load_dotenv as _load_env_file, require_database_url
-    from evaluation.eval_queries_v2 import EVAL_QUERIES_V2
+    from evaluation.eval_queries_v2 import (
+        EVAL_QUERIES_V2,
+        validate_dataset_against_corpus,
+    )
     from evaluation.runner import QueryEvalRecordV2, run_evaluation_v2
     from evaluation.reporting import render_full_report_v2
     from evaluation.matching import _is_legal_source
     from evaluation.metrics import _get_chunk_id
-    from retrievers.hybrid import DEFAULT_FINAL_TOP_K
     from retrievers.reranker import CrossEncoderReranker
     from config import (
         CANDIDATE_K as DEFAULT_CANDIDATE_K,
+        EMBEDDING_MODEL as DEFAULT_EMBEDDING_MODEL,
+        EF_SEARCH as DEFAULT_EF_SEARCH,
+        EVALUATION_CUTOFFS,
+        MAX_EVALUATION_TOP_K,
+        MIN_GRADE as DEFAULT_MIN_GRADE,
         RRF_K as DEFAULT_RRF_K,
         RERANK_MODEL as DEFAULT_RERANK_MODEL,
         RERANK_TOP_K as DEFAULT_RERANK_TOP_K,
+        TOP_K as DEFAULT_TOP_K,
+        validate_evaluation_top_k,
     )
 
 LOGGER = logging.getLogger("test_retrieval")
@@ -150,23 +168,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--top-k",
         type=int,
-        default=DEFAULT_FINAL_TOP_K,
+        default=DEFAULT_TOP_K,
         metavar="N",
-        help="Number of results to retrieve per query (default: 10).",
+        help=f"Final number of results per query, at most {MAX_EVALUATION_TOP_K} (default: {DEFAULT_TOP_K}).",
+    )
+    parser.add_argument(
+        "--embedding-model",
+        type=str,
+        default=os.environ.get("EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL,
+        metavar="MODEL",
+        help=f"Embedding model for HNSW (default: {DEFAULT_EMBEDDING_MODEL}, overridden by EMBEDDING_MODEL).",
     )
     parser.add_argument(
         "--ef-search",
         type=int,
-        default=80,
+        default=DEFAULT_EF_SEARCH,
         metavar="N",
-        help="HNSW ef_search value (default: 80).  Higher = better recall, slower.",
+        help=f"HNSW ef_search value (default: {DEFAULT_EF_SEARCH}). Higher = better recall, slower.",
     )
     parser.add_argument(
         "--min-grade",
         type=int,
-        default=2,
+        default=DEFAULT_MIN_GRADE,
         metavar="G",
-        help="Minimum relevance grade for Hit/Recall/Precision/MRR (default: 2).",
+        help=f"Minimum relevance grade for Hit/Recall/Precision/MRR (default: {DEFAULT_MIN_GRADE}).",
     )
     parser.add_argument(
         "--method",
@@ -212,7 +237,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="N",
         help=f"Number of results to keep after re-ranking (default: {DEFAULT_RERANK_TOP_K}).",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    try:
+        validate_evaluation_top_k(args.top_k)
+        if args.rerank:
+            validate_evaluation_top_k(args.rerank_top_k, name="rerank_top_k")
+    except ValueError as exc:
+        parser.error(str(exc))
+    return args
 
 
 def _build_retriever(
@@ -221,6 +253,7 @@ def _build_retriever(
     ef_search: int,
     candidate_k: int,
     rrf_k: int,
+    model_name: str | None = None,
 ) -> tuple[Any, Any | None, Any | None]:
     """Build the selected retriever and return its dense/sparse components."""
     if __package__:
@@ -236,7 +269,11 @@ def _build_retriever(
         sparse = BM25Retriever(database_url=database_url)
         return sparse, None, sparse
     if method == "hybrid":
-        dense = HNSWRetriever(database_url=database_url, ef_search=ef_search)
+        dense = HNSWRetriever(
+            database_url=database_url,
+            model_name=model_name,
+            ef_search=ef_search,
+        )
         sparse = BM25Retriever(database_url=database_url)
         hybrid = HybridRetriever(
             {"hnsw": dense, "bm25": sparse},
@@ -244,8 +281,29 @@ def _build_retriever(
             rrf_k=rrf_k,
         )
         return hybrid, dense, sparse
-    dense = HNSWRetriever(database_url=database_url, ef_search=ef_search)
+    dense = HNSWRetriever(
+        database_url=database_url,
+        model_name=model_name,
+        ef_search=ef_search,
+    )
     return dense, dense, None
+
+
+class _RerankedRetriever:
+    """Fetch a hybrid candidate pool, then return the reranker's final results."""
+
+    def __init__(self, base: Any, reranker: CrossEncoderReranker, candidate_k: int):
+        self._base = base
+        self._reranker = reranker
+        self._candidate_k = candidate_k
+
+    @property
+    def last_diagnostics(self) -> Any:
+        return getattr(self._base, "last_diagnostics", None)
+
+    def retrieve(self, query: str, top_k: int) -> list[Any]:
+        candidates = self._base.retrieve(query, top_k=self._candidate_k)
+        return self._reranker.rerank(query, candidates)[:top_k]
 
 
 # ---------------------------------------------------------------------------
@@ -259,6 +317,7 @@ def _run_adhoc_query(
     top_k: int,
     *,
     reranker: Any | None = None,
+    candidate_k: int,
 ) -> int:
     """Retrieve top-K results for *query* and print them; no metrics, no file.
 
@@ -271,13 +330,17 @@ def _run_adhoc_query(
     print("AD-HOC QUERY")
     print("=" * 60)
     print(f"Query:  {query}")
-    print(f"Top-K:  {top_k}")
+    print(f"Final top-k: {top_k}")
     if reranker is not None:
         print(f"Re-ranker: {reranker.model_name} (rerank_top_k={reranker.rerank_top_k})")
+        print(f"Candidate pool: {candidate_k}")
     print()
 
     try:
-        results = retriever.retrieve(query, top_k=top_k)
+        results = retriever.retrieve(
+            query,
+            top_k=candidate_k if reranker is not None else top_k,
+        )
     except Exception as exc:
         print(f"[ERROR] Retrieval failed: {exc}")
         return 1
@@ -285,7 +348,7 @@ def _run_adhoc_query(
     # Apply re-ranking if requested.
     if reranker is not None and results:
         try:
-            results = reranker.rerank(query, results)
+            results = reranker.rerank(query, results)[:top_k]
         except Exception as exc:
             print(f"[ERROR] Re-ranking failed: {exc}")
             return 1
@@ -382,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             retriever, _, _ = _build_retriever(
                 args.method, database_url, args.ef_search,
-                args.candidate_k, args.rrf_k,
+                args.candidate_k, args.rrf_k, args.embedding_model,
             )
         except (ImportError, ValueError) as exc:
             print(f"ERROR: Could not initialise retriever: {exc}")
@@ -403,8 +466,24 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"ERROR: Could not initialise re-ranker: {exc}")
                     return 1
 
-        return _run_adhoc_query(retriever, args.query, args.top_k, reranker=reranker)
+        return _run_adhoc_query(
+            retriever,
+            args.query,
+            args.rerank_top_k if reranker else args.top_k,
+            reranker=reranker,
+            candidate_k=args.candidate_k,
+        )
 
+    # Pre-benchmark integrity gate: fail fast before DB connection or retrieval.
+    try:
+        validation_summary = validate_dataset_against_corpus(
+            EVAL_QUERIES_V2,
+            chunks_path=ROOT / "data" / "processed" / "legal_chunks.jsonl",
+            eval_source_path=SCRIPTS_DIR / "evaluation" / "eval_queries_v2.py",
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"ERROR: Pre-benchmark EvalQueryV2 validation failed:\n{exc}")
+        return 1
 
     try:
         database_url = _get_database_url()
@@ -418,7 +497,10 @@ def main(argv: list[str] | None = None) -> int:
     print("RETRIEVAL EVALUATION (EvalQueryV2)")
     print("=" * 60)
     print(f"Method:     {args.method.upper()}")
-    print(f"Top-K:      {args.top_k}")
+    print(f"Final top-k: {args.rerank_top_k if args.rerank and args.method == 'hybrid' else args.top_k}")
+    print(f"Configured evaluation top-k: {args.top_k}")
+    print(f"Evaluation cutoffs: {', '.join(map(str, EVALUATION_CUTOFFS))}")
+    print(f"Embedding model: {args.embedding_model}")
     if args.method in ("hnsw", "hybrid"):
         print(f"ef_search:  {args.ef_search}")
     if args.method == "hybrid":
@@ -428,13 +510,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Re-ranker:   {args.rerank_model}")
             print(f"Rerank top-k: {args.rerank_top_k}")
     print(f"min_grade:  {args.min_grade}")
-    print(f"Dataset:    EvalQueryV2 ({len(EVAL_QUERIES_V2)} queries)")
+    print(
+        f"Dataset:    EvalQueryV2 ({validation_summary['total_queries']} queries, "
+        f"{validation_summary['total_judgments']} judgments, "
+        f"manual_review={len(validation_summary['manual_review_ids'])})"
+    )
     print("INFO: Initialising retriever...")
 
     try:
         retriever, dense_retriever, sparse_retriever = _build_retriever(
             args.method, database_url, args.ef_search,
-            args.candidate_k, args.rrf_k,
+            args.candidate_k, args.rrf_k, args.embedding_model,
         )
     except (ImportError, ValueError) as exc:
         print(f"ERROR: Could not initialise retriever: {exc}")
@@ -522,19 +608,9 @@ def main(argv: list[str] | None = None) -> int:
     eval_retriever = retriever
     eval_top_k = args.top_k
     if reranker_for_eval is not None:
-
-        class _RerankedRetriever:
-            """Thin wrapper: HybridRetriever + CrossEncoderReranker."""
-
-            def __init__(self, base: Any, rr: CrossEncoderReranker) -> None:
-                self._base = base
-                self._rr = rr
-
-            def retrieve(self, query: str, top_k: int) -> list[Any]:
-                candidates = self._base.retrieve(query, top_k=top_k)
-                return self._rr.rerank(query, candidates)
-
-        eval_retriever = _RerankedRetriever(retriever, reranker_for_eval)
+        eval_retriever = _RerankedRetriever(
+            retriever, reranker_for_eval, args.candidate_k
+        )
         # After re-ranking the result list has at most rerank_top_k items;
         # pass that as top_k so metrics are computed over the final list size.
         eval_top_k = args.rerank_top_k
@@ -576,7 +652,13 @@ def main(argv: list[str] | None = None) -> int:
             }[args.method],
             start_time=start_time,
             end_time=end_time,
-            top_k=args.top_k,
+            top_k=eval_top_k,
+            rerank_top_k=(
+                args.rerank_top_k
+                if reranker_for_eval is not None
+                else None
+            ),
+            evaluation_cutoffs=EVALUATION_CUTOFFS,
             ef_search=args.ef_search if args.method in ("hnsw", "hybrid") else None,
             candidate_k=args.candidate_k if args.method == "hybrid" else None,
             rrf_k=args.rrf_k if args.method == "hybrid" else None,
@@ -601,10 +683,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"OOS / Invalid:          {metrics.get('unanswerable_queries', 0)}")
     if metrics.get("evaluated_queries", 0) > 0:
         for metric in (
-            "Hit@3", "Hit@5", "Hit@10",
-            "Recall@3", "Recall@5", "Recall@10",
-            "Precision@3", "Precision@5", "Precision@10",
-            "MRR", "nDCG@3", "nDCG@5", "nDCG@10",
+            *(f"Hit@{cutoff}" for cutoff in EVALUATION_CUTOFFS),
+            *(f"Recall@{cutoff}" for cutoff in EVALUATION_CUTOFFS),
+            *(f"Precision@{cutoff}" for cutoff in EVALUATION_CUTOFFS),
+            "MRR",
+            *(f"nDCG@{cutoff}" for cutoff in EVALUATION_CUTOFFS),
         ):
             value = metrics.get(metric)
             if value is not None:

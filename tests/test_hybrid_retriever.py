@@ -17,6 +17,7 @@ from retrievers.hybrid import HybridRetriever, reciprocal_rank_fusion
 from evaluation.eval_queries_v2 import EvalQueryV2
 from evaluation.reporting import render_full_report_v2
 from evaluation.runner import run_evaluation_v2
+from scripts.test_retrieval import _RerankedRetriever
 
 
 def _result(chunk_id: str, rank: Any = None, score: float = 1.0) -> RetrievalResult:
@@ -151,6 +152,67 @@ class TestHybridRetriever(unittest.TestCase):
         self.assertEqual(bm25.requested_top_k, 2)
         self.assertEqual(len(results), 4)
 
+    def test_candidate_pool_over_20_reaches_reranker_before_final_top_k(self):
+        hnsw_results = [_result(f"H{i}", i + 1) for i in range(40)]
+        bm25_results = [_result(f"B{i}", i + 1) for i in range(40)]
+        hnsw = _StubRetriever(hnsw_results)
+        bm25 = _StubRetriever(bm25_results)
+        hybrid = HybridRetriever(
+            {"hnsw": hnsw, "bm25": bm25}, candidate_k=40
+        )
+
+        class _StubReranker:
+            def __init__(self):
+                self.received = 0
+
+            def rerank(self, query, results):
+                self.received = len(results)
+                return results[:10]
+
+        reranker = _StubReranker()
+        reranked = _RerankedRetriever(hybrid, reranker, candidate_k=40)
+        results = reranked.retrieve("question", top_k=10)
+
+        self.assertEqual(hnsw.requested_top_k, 40)
+        self.assertEqual(bm25.requested_top_k, 40)
+        self.assertEqual(reranker.received, 40)
+        self.assertEqual(len(results), 10)
+
+    def test_evaluation_cutoffs_stop_at_20_without_truncating_ground_truth(self):
+        relevant = {f"R{i}": 3 for i in range(25)}
+        query = EvalQueryV2(
+            query="Question",
+            description="Many relevant chunks",
+            category="exact",
+            difficulty="easy",
+            is_answerable=True,
+            relevant_chunks=relevant,
+        )
+        results = [_result(f"R{i}", i + 1) for i in range(20)]
+        metrics = run_evaluation_v2(
+            [query], _StubRetriever(results), top_k=20
+        )
+
+        self.assertEqual(metrics["evaluation_cutoffs"], (3, 5, 10, 20))
+        self.assertEqual(metrics["Recall@20"], 20 / 25)
+        self.assertEqual(metrics["Precision@20"], 1.0)
+        with self.assertRaisesRegex(ValueError, "maximum evaluation top_k"):
+            run_evaluation_v2([query], _StubRetriever(results), top_k=21)
+
+    def test_precision_uses_fixed_cutoff_denominator_for_short_results(self):
+        query = EvalQueryV2(
+            query="Question",
+            description="One relevant result",
+            category="exact",
+            difficulty="easy",
+            is_answerable=True,
+            relevant_chunks={"A": 3},
+        )
+        metrics = run_evaluation_v2(
+            [query], _StubRetriever([_result("A", 1)]), top_k=20
+        )
+        self.assertEqual(metrics["Precision@20"], 1 / 20)
+
     def test_evaluation_runner_consumes_hybrid_contract_and_diagnostics(self):
         retriever = HybridRetriever(
             {
@@ -178,6 +240,21 @@ class TestHybridRetriever(unittest.TestCase):
             rrf_k=60,
         )
         self.assertIn("Hybrid Candidate Diagnostics", report)
+        self.assertIn("Evaluation cutoffs: 3, 5, 10, 20", report)
+        self.assertIn("nDCG@20", report)
+        global_metrics = report.split("Global Metrics\n", 1)[1].split("\n\n", 1)[0]
+        ordered_metric_names = [
+            *(f"Hit@{cutoff}" for cutoff in (3, 5, 10, 20)),
+            *(f"Recall@{cutoff}" for cutoff in (3, 5, 10, 20)),
+            *(f"Precision@{cutoff}" for cutoff in (3, 5, 10, 20)),
+            "MRR",
+            *(f"nDCG@{cutoff}" for cutoff in (3, 5, 10, 20)),
+            "Average Top-1 score (diagnostic only)",
+        ]
+        metric_positions = [
+            global_metrics.index(f"{name}:") for name in ordered_metric_names
+        ]
+        self.assertEqual(metric_positions, sorted(metric_positions))
         self.assertIn("Hybrid top-1 matched HNSW rank 1: 1/1", report)
         self.assertIn("Source ranks: hnsw=1, bm25=1", report)
 

@@ -6,6 +6,37 @@
 
 Tài liệu này là **nguồn sự thật duy nhất (single canonical source of truth)** về phương pháp luận đánh giá, định nghĩa và ý nghĩa thực tiễn của các chỉ số, cấu trúc ground truth phân cấp (**`EvalQueryV2`**), kết quả benchmark embedding và so sánh retrieval HNSW/BM25/Hybrid RRF mới nhất, cùng hướng dẫn tái lập trên Windows PowerShell.
 
+## Chạy benchmark với cấu hình dùng chung
+
+Các cutoff đánh giá được cấu hình tập trung trong `scripts/config.py` và hiện
+là **3, 5, 10, 20**. `top_k` là số kết quả cuối dùng cho đánh giá và không được
+vượt quá 20. `candidate_k` chỉ là số ứng viên lấy từ từng retriever cho Hybrid
+trước khi hợp nhất/rerank; giá trị này có thể lớn hơn 20, ví dụ 40.
+`rerank_top_k` là số kết quả giữ lại sau Cross-Encoder và cũng không được vượt
+quá 20. Số lượng relevant chunks trong ground truth không bị giới hạn.
+
+Chạy từ thư mục gốc project:
+
+```powershell
+python scripts/run_retrieval.py --method hnsw
+python scripts/run_retrieval.py --method bm25
+python scripts/run_retrieval.py --method hybrid
+```
+
+Các lệnh trên dùng chung cấu hình trong `scripts/config.py`, bao gồm embedding
+model, `candidate_k`, `top_k`, RRF, HNSW, ngưỡng `min_grade`, reranking và
+evaluation cutoffs.
+Có thể override các tham số qua CLI; ví dụ:
+
+```powershell
+python scripts/run_retrieval.py --method hybrid --candidate-k 40 --top-k 20 --rerank-top-k 10
+python scripts/run_retrieval.py --method hybrid --no-rerank
+```
+
+CLI đầy đủ hiện tại (`scripts/test_retrieval.py`) vẫn được hỗ trợ. Precision@K
+tiếp tục dùng mẫu số cố định K (`hits / K`), kể cả khi retriever trả về ít hơn
+K kết quả.
+
 ## Benchmark Lịch sử (2026-10-02): HNSW, BM25 và Hybrid RRF (Không Rerank)
 
 Ba phương pháp được chạy ngày **2026-10-02** trên cùng bộ `EvalQueryV2` và ground truth hiện có. Không thay đổi dataset hay schema.

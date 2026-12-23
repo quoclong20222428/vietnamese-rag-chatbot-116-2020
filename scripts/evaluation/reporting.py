@@ -5,6 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+if __package__ and __package__.startswith("scripts."):
+    from ..config import EVALUATION_CUTOFFS
+else:
+    from config import EVALUATION_CUTOFFS
+
 from .matching import _is_legal_source
 
 def _format_location(meta: dict[str, Any]) -> str:
@@ -45,6 +50,8 @@ def render_full_report_v2(
     start_time: datetime | None = None,
     end_time: datetime | None = None,
     top_k: int | None = None,
+    rerank_top_k: int | None = None,
+    evaluation_cutoffs: tuple[int, ...] = EVALUATION_CUTOFFS,
     ef_search: int | None = None,
     candidate_k: int | None = None,
     rrf_k: int | None = None,
@@ -101,7 +108,10 @@ def render_full_report_v2(
     if database_name:
         lines.append(f"Database:          {database_name}")
     if top_k is not None:
-        lines.append(f"Top-K:             {top_k}")
+        lines.append(f"Final top-k:       {top_k}")
+    if rerank_top_k is not None:
+        lines.append(f"Rerank top-k:      {rerank_top_k}")
+    lines.append(f"Evaluation cutoffs: {', '.join(map(str, evaluation_cutoffs))}")
     if ef_search is not None:
         lines.append(f"ef_search:         {ef_search}")
     if candidate_k is not None:
@@ -147,11 +157,11 @@ def render_full_report_v2(
     # Global Metrics
     # ==========================================================
     METRIC_NAMES = (
-        "Hit@3", "Hit@5", "Hit@10",
-        "Recall@3", "Recall@5", "Recall@10",
-        "Precision@3", "Precision@5", "Precision@10",
+        *(f"Hit@{cutoff}" for cutoff in evaluation_cutoffs),
+        *(f"Recall@{cutoff}" for cutoff in evaluation_cutoffs),
+        *(f"Precision@{cutoff}" for cutoff in evaluation_cutoffs),
         "MRR",
-        "nDCG@3", "nDCG@5", "nDCG@10",
+        *(f"nDCG@{cutoff}" for cutoff in evaluation_cutoffs),
     )
 
     lines.append("Global Metrics")
@@ -360,10 +370,12 @@ def render_full_report_v2(
     lines.append("")
 
     FIELD_MAP = {
-        "Hit@3": "hit3", "Hit@5": "hit5", "Hit@10": "hit10",
-        "Recall@3": "recall3", "Recall@5": "recall5", "Recall@10": "recall10",
-        "Precision@3": "precision3", "Precision@5": "precision5", "Precision@10": "precision10",
-        "MRR": "mrr", "nDCG@3": "ndcg3", "nDCG@5": "ndcg5", "nDCG@10": "ndcg10",
+        name: (
+            "mrr"
+            if name == "MRR"
+            else f"{name.split('@')[0].lower()}{name.split('@')[1]}"
+        )
+        for name in METRIC_NAMES
     }
 
     for rec in query_records:

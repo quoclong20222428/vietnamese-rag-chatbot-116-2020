@@ -23,6 +23,32 @@ here.  This file governs only the **pipeline-level** configuration.
 from __future__ import annotations
 
 # ---------------------------------------------------------------------------
+# Retrieval evaluation
+# ---------------------------------------------------------------------------
+
+# The model used for benchmark runs unless overridden by the environment or CLI.
+MODELS = ["BAAI/bge-m3", "vietlegal-harrier", "vnlegal-lal", "vietlegal-e5", "jina-v3"]
+EMBEDDING_MODEL: str = MODELS[4] # Change model here to run the benchmark with a different embedding model.
+
+# Metric cutoffs are shared by evaluation, reporting, and benchmark entrypoints.
+EVALUATION_CUTOFFS: tuple[int, ...] = (3, 5, 10, 20)
+MAX_EVALUATION_TOP_K: int = max(EVALUATION_CUTOFFS)
+MIN_GRADE: int = 2
+
+
+def validate_evaluation_top_k(value: int, *, name: str = "top_k") -> int:
+    """Validate a final result count used for evaluation."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer (got {value!r})")
+    if value > MAX_EVALUATION_TOP_K:
+        raise ValueError(
+            f"{name}={value} exceeds the maximum evaluation top_k "
+            f"({MAX_EVALUATION_TOP_K})"
+        )
+    return value
+
+
+# ---------------------------------------------------------------------------
 # Hybrid retrieval
 # ---------------------------------------------------------------------------
 
@@ -46,7 +72,9 @@ EF_SEARCH: int = 80
 # ---------------------------------------------------------------------------
 
 # Apply reranking by default in the pipeline (True = best quality).
-RERANK: bool = True
+RERANK_ENABLED: bool = True
+# Backwards-compatible name used by the RAG pipeline.
+RERANK: bool = RERANK_ENABLED
 
 # HuggingFace model identifier for the Cross-Encoder reranker.
 RERANK_MODEL: str = "BAAI/bge-reranker-v2-m3"
