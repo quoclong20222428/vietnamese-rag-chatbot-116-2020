@@ -22,7 +22,7 @@ Following the RAG (Retrieval-Augmented Generation) approach, the system receives
 │          ↓                                                               │
 │  scripts/import_legal_data.py  →  PostgreSQL (documents, legal_chunks)   │
 │          ↓                                                               │
-│  scripts/index_embeddings.py  →  BGE-M3 embeddings + HNSW index          │
+│  scripts/index_embeddings.py  →  configured embeddings + HNSW indexes    │
 └──────────────────────────────────────────────────────────────────────────┘
 
 ┌──────────────────────────────────────────────────────────────────────────┐
@@ -32,9 +32,9 @@ Following the RAG (Retrieval-Augmented Generation) approach, the system receives
 │          ↓                                                               │
 │  RAGPipeline.run() — scripts/rag_pipeline.py                             │
 │          ↓                                                               │
-│  HybridRetriever (HNSW + BM25 + RRF)  →  top-40 candidates               │
+│  HybridRetriever (HNSW + BM25 + RRF)  →  up to 40 candidates per source  │
 │          ↓                                                               │
-│  CrossEncoderReranker (bge-reranker-v2-m3)  →  top-10 chunks             │
+│  CrossEncoderReranker (bge-reranker-v2-m3)  →  up to 10 chunks           │
 │          ↓                                                               │
 │  format_evidence_blocks()  →  numbered evidence [1]…[n] + metadata       │
 │          ↓                                                               │
@@ -53,7 +53,7 @@ Following the RAG (Retrieval-Augmented Generation) approach, the system receives
 | Component | Technology |
 |---|---|
 | Database | PostgreSQL + pgvector |
-| Embedding model | `BAAI/bge-m3` (default) and 4 alternative models |
+| Embedding models | Five supported 1024-dimensional models; `BAAI/bge-m3` is the RAG pipeline default |
 | Vector index | HNSW (`vector_cosine_ops`, m=16, ef_construction=64) |
 | Keyword search | BM25 (`pg_trgm` + PostgreSQL full-text) |
 | Fusion & Reranking | Hybrid RRF + Cross-Encoder `BAAI/bge-reranker-v2-m3` |
@@ -104,15 +104,11 @@ python scripts/index_embeddings.py --model bge-m3
 ### Step 5: Evaluate Retrieval (optional)
 
 ```powershell
-# HNSW only
-$env:EMBEDDING_MODEL = "bge-m3"
-python scripts/test_retrieval.py --top-k 10 --ef-search 80
-
-# Hybrid RRF
-python scripts/test_retrieval.py --method hybrid --candidate-k 40 --top-k 20 --rrf-k 60 --ef-search 80
-
-# Hybrid + Cross-Encoder Rerank (best benchmark configuration)
-python scripts/test_retrieval.py --method hybrid --candidate-k 40 --top-k 20 --rrf-k 60 --ef-search 80 --rerank --rerank-model BAAI/bge-reranker-v2-m3 --rerank-top-k 10
+# Run the latest Hybrid RRF + Cross-Encoder benchmark configuration for all models
+$models = @("bge-m3", "vietlegal-harrier", "vietlegal-e5", "jina-v3", "vnlegal-lal")
+foreach ($model in $models) {
+    python scripts/run_retrieval.py --method hybrid --embedding-model $model --candidate-k 40 --top-k 20 --rrf-k 60 --ef-search 80 --rerank --rerank-model BAAI/bge-reranker-v2-m3 --rerank-top-k 10
+}
 ```
 
 Results are written to `logs/`.
@@ -124,7 +120,7 @@ Using a Python script:
 ```python
 from scripts.rag_pipeline import build_pipeline, run_query
 
-# Initialize the pipeline (load embedding model + BM25 corpus — ~30-60s on first run)
+# Initialize the pipeline (loads the embedding model and BM25 corpus)
 pipeline = build_pipeline()
 
 # Query
@@ -152,13 +148,14 @@ print(r.answer)
 
 | Parameter | Value | Description |
 |---|---:|---|
+| `EMBEDDING_MODEL` | `jina-v3` (evaluation CLI) | Evaluation default in `scripts/config.py`; the RAG pipeline defaults to `BAAI/bge-m3` |
 | `CANDIDATE_K` | 40 | Candidates per retriever (HNSW, BM25) before RRF |
 | `TOP_K` | 20 | Results after RRF, before reranking |
 | `RRF_K` | 60 | RRF constant |
 | `EF_SEARCH` | 80 | HNSW ef_search |
 | `RERANK` | True | Enable Cross-Encoder reranking by default |
 | `RERANK_MODEL` | `BAAI/bge-reranker-v2-m3` | Cross-Encoder model |
-| `RERANK_TOP_K` | 10 | Number of chunks passed to the Generation layer |
+| `RERANK_TOP_K` | 10 | Maximum chunks passed to the Generation layer after reranking |
 
 ---
 
@@ -181,26 +178,102 @@ Questions are embedded verbatim, without transformation. Details: [Retrieval Dev
 
 ## Retrieval Evaluation Results — EvalQueryV2
 
-### Best Benchmark — Hybrid RRF + Cross-Encoder Rerank (2026-10-06)
+### Latest Hybrid RRF + Cross-Encoder Rerank Benchmark
 
-Configuration: `candidate-k=40`, `top-k=20`, `rrf-k=60`, `ef_search=80`, reranker `BAAI/bge-reranker-v2-m3`, `rerank-top-k=10`.
+| Benchmark setting | Value |
+|---|---|
+| Evaluation dataset | `EvalQueryV2` |
+| Total queries | 110 (103 answerable; 7 OOS/invalid) |
+| Corpus size | 618 chunks |
+| Embedding coverage | 618/618 (100%) |
+| Embedding dimension | 1024 |
+| HNSW `candidate_k` | 40 candidates per source before fusion/reranking |
+| BM25 `candidate_k` | 40 candidates per source before fusion/reranking |
+| RRF `k` | 60 |
+| HNSW `ef_search` | 80 |
+| Reranker | `BAAI/bge-reranker-v2-m3` |
+| Final retrieved results | Up to 10 chunks (`rerank_top_k=10`) |
+| Evaluation cutoffs | @3, @5, @10, @20 |
+| Binary relevance threshold | `grade >= 2` |
+| nDCG relevance grades | 1–3 |
 
-| Model | Alias | Hit@3 | Hit@10 | Recall@10 | MRR | nDCG@10 |
-|---|---|---:|---:|---:|---:|---:|
-| `BAAI/bge-m3` | `bge-m3` | **0.8421** | 0.9053 | **0.6169** | **0.7568** | **0.5713** |
-| `mainguyen9/vietlegal-harrier-0.6b` | `vietlegal-harrier` | 0.8316 | **0.9368** | 0.6124 | 0.7299 | 0.5626 |
-| `mainguyen9/vietlegal-e5` | `vietlegal-e5` | **0.8421** | 0.9158 | 0.5944 | 0.7362 | 0.5468 |
-| `jinaai/jina-embeddings-v3-hf` | `jina-v3` | 0.7895 | 0.8632 | 0.5385 | 0.7028 | 0.5318 |
-| `darklethelong/vnlegal-lal` | `vnlegal-lal` | 0.7789 | 0.8526 | 0.5176 | 0.6875 | 0.5023 |
+`candidate_k=40` is the candidate count from each source, not the final result
+count. The reranked list contains at most 10 chunks; therefore Hybrid @20 uses
+that shorter list (Hit@20 and Recall@20 equal @10, while Precision@20 retains a
+fixed denominator of 20). The evaluation includes all five supported models:
+`BAAI/bge-m3` (`bge-m3`), `mainguyen9/vietlegal-harrier-0.6b`
+(`vietlegal-harrier`), `mainguyen9/vietlegal-e5` (`vietlegal-e5`),
+`jinaai/jina-embeddings-v3-hf` (`jina-v3`), and
+`darklethelong/vnlegal-lal` (`vnlegal-lal`).
 
-**Observations:**
-- `bge-m3` is the strongest overall: Recall@10 (0.6169), MRR (0.7568), nDCG@10 (0.5713) → **default model**.
-- `vietlegal-harrier` has the highest Hit@10 (0.9368), suitable when coverage is the priority.
-- Full details: [Retrieval Evaluation](docs/retrieval-evaluation.md).
+#### Hit@K
 
-**Reproduction command:**
+| Model | @3 | @5 | @10 | @20 |
+|---|---:|---:|---:|---:|
+| `bge-m3` | **0.8252** | 0.8544 | 0.9223 | 0.9223 |
+| `vietlegal-harrier` | **0.8252** | **0.8641** | 0.9223 | 0.9223 |
+| `vietlegal-e5` | 0.8155 | 0.8447 | 0.9126 | 0.9126 |
+| `jina-v3` | 0.8155 | 0.8544 | **0.9320** | **0.9320** |
+| `vnlegal-lal` | **0.8252** | 0.8544 | 0.9223 | 0.9223 |
+
+#### Recall@K
+
+| Model | @3 | @5 | @10 | @20 |
+|---|---:|---:|---:|---:|
+| `bge-m3` | 0.4515 | 0.5193 | 0.6285 | 0.6285 |
+| `vietlegal-harrier` | 0.4515 | 0.5184 | 0.6274 | 0.6274 |
+| `vietlegal-e5` | 0.4496 | 0.5177 | 0.6153 | 0.6153 |
+| `jina-v3` | 0.4467 | 0.5132 | 0.6257 | 0.6257 |
+| `vnlegal-lal` | **0.4523** | **0.5202** | **0.6293** | **0.6293** |
+
+#### Precision@K
+
+| Model | @3 | @5 | @10 | @20 |
+|---|---:|---:|---:|---:|
+| `bge-m3` | **0.4531** | 0.3282 | **0.2068** | **0.1034** |
+| `vietlegal-harrier` | **0.4531** | 0.3262 | 0.2058 | 0.1029 |
+| `vietlegal-e5` | 0.4498 | 0.3243 | 0.2010 | 0.1005 |
+| `jina-v3` | 0.4466 | 0.3262 | 0.2039 | 0.1019 |
+| `vnlegal-lal` | **0.4531** | **0.3301** | 0.2039 | 0.1019 |
+
+#### MRR and nDCG@K
+
+| Model | MRR | nDCG@3 | nDCG@5 | nDCG@10 | nDCG@20 |
+|---|---:|---:|---:|---:|---:|
+| `bge-m3` | **0.7635** | 0.5429 | 0.5468 | 0.5749 | **0.5730** |
+| `vietlegal-harrier` | 0.7626 | 0.5432 | 0.5454 | **0.5750** | **0.5730** |
+| `vietlegal-e5` | 0.7482 | 0.5399 | 0.5431 | 0.5686 | 0.5667 |
+| `jina-v3` | 0.7580 | 0.5394 | 0.5439 | 0.5719 | 0.5700 |
+| `vnlegal-lal` | 0.7568 | **0.5442** | **0.5478** | 0.5736 | 0.5719 |
+
+**Bold = Best value in each metric column (ties included).**
+
+**Observations**
+
+- The Hybrid design combines lexical matching through BM25 with semantic
+  retrieval through HNSW, then uses Cross-Encoder reranking to prioritize
+  relevant legal passages. This suits questions where both exact legal terms
+  and broader context can matter.
+- **Coverage:** `jina-v3` tends to find relevant material within broader result
+  lists, while `vnlegal-lal` is stronger at recovering relevant material across
+  the tested cutoffs.
+- **Precision and ranking:** `bge-m3` is strong at bringing useful results
+  forward; `vietlegal-harrier` is particularly effective at ordering results
+  by graded relevance. `vnlegal-lal` also performs well near the top of the
+  list.
+- `vietlegal-e5` is comparatively consistent, though it does not lead the
+  main aggregate metrics. No model leads every aspect. `bge-m3` remains the
+  RAG pipeline default as a configuration choice, not because it wins every
+  benchmark dimension.
+
+Full methodology and results: [Retrieval Evaluation](docs/retrieval-evaluation.md).
+
+**Reproduction command (all five models):**
 ```powershell
-$env:EMBEDDING_MODEL="bge-m3"; python scripts/test_retrieval.py --method hybrid --candidate-k 40 --top-k 20 --rrf-k 60 --ef-search 80 --rerank --rerank-model BAAI/bge-reranker-v2-m3 --rerank-top-k 10
+$models = @("bge-m3", "vietlegal-harrier", "vietlegal-e5", "jina-v3", "vnlegal-lal")
+foreach ($model in $models) {
+    python scripts/run_retrieval.py --method hybrid --embedding-model $model --candidate-k 40 --top-k 20 --rrf-k 60 --ef-search 80 --rerank --rerank-model BAAI/bge-reranker-v2-m3 --rerank-top-k 10
+}
 ```
 
 ---
@@ -245,6 +318,7 @@ init.sql                     ← PostgreSQL schema (source of truth)
 .env.example                 ← environment variable configuration template
 requirements.txt
 README.md
+README.vi.md
 docs/                        ← detailed documentation
 scripts/
 ├── config.py                ← centralized pipeline configuration
@@ -264,16 +338,18 @@ scripts/
 ├── import_legal_data.py     ← import_data CLI wrapper
 ├── validate_legal_chunks.py ← validation CLI wrapper
 ├── index_embeddings.py      ← indexing CLI wrapper
+├── run_retrieval.py         ← shared retrieval evaluation entrypoint
+├── run_bm25.py              ← BM25 search entrypoint
 └── test_retrieval.py        ← HNSW, BM25, Hybrid evaluation CLI (EvalQueryV2)
 tests/
 ├── test_embedding.py        ← embedding unit tests
 ├── test_retrieval.py        ← HNSW retrieval unit tests
-├── test_bm25_retriever.py   ← BM25 unit tests
-├── test_hybrid_retriever.py ← RRF, Hybrid, evaluation integration unit tests
-└── test_generation.py       ← Generation unit tests (Gemini mock)
+├── test_eval_dataset.py     ← evaluation dataset tests
+├── test_retrieval_runner.py ← shared evaluation runner tests
+├── test_hybrid_retriever.py ← RRF, Hybrid, evaluation integration tests
+└── test_generation.py       ← generation unit tests (Gemini mock)
 logs/
-├── retrieval_*.txt          ← timestamped evaluation reports
-└── <model>_<timestamp>.txt  ← benchmark report per embedding model
+└── <run-folder>/            ← retrieval reports grouped by run
 data/
 ├── markdown/                ← original legal documents (.md)
 ├── raw/qa/                  ← reference Q&A set

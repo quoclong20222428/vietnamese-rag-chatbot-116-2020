@@ -280,7 +280,7 @@ class RetrieverProtocol(Protocol):
 # Evidence formatting
 # ---------------------------------------------------------------------------
 
-# Metadata fields carrying legal structure identifiers â€” ordered from broadest
+# Metadata fields carrying legal structure identifiers — ordered from broadest
 # to most specific so that citation strings read naturally.
 _LEGAL_STRUCTURE_FIELDS = ("chapter", "article", "clause", "point")
 
@@ -607,7 +607,7 @@ def build_pipeline(
     _pkg = __package__ or ""
     if _pkg.startswith("scripts"):
         # rag_pipeline.py is directly inside scripts/, so siblings are .retrievers
-        # and .generator â€” NOT ..retrievers (that would go up to project root).
+        # and .generator — NOT ..retrievers (that would go up to project root).
         from .generator.gemini import GeminiClient  # noqa: PLC0415
         from .generator.openrouter import OpenRouterClient  # noqa: PLC0415
         from .retrievers.hnsw import Retriever  # noqa: PLC0415

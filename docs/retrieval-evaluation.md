@@ -1,6 +1,6 @@
 # Đánh giá Retrieval (Retrieval Evaluation)
 
-> **LƯU Ý:** Kết quả benchmark mới nhất (**Section 7**) được đánh giá trên corpus **618 chunks**, dataset `EvalQueryV2` sau dataset update, với cả **5 embedding models** trên cùng cấu hình Hybrid+Rerank, benchmark ngày **2026-10-06**. Phần benchmark cũ (Section đầu — HNSW/BM25/Hybrid không rerank, ngày 2026-10-02) vẫn được giữ nguyên để tham khảo lịch sử.
+> **LƯU Ý:** Kết quả benchmark mới nhất được tổng hợp tại **Section 8**, từ batch log ngày **2026-12-22–23** trên corpus 618 chunks và 110 query EvalQueryV2 (103 answerable, 7 OOS/invalid), gồm HNSW, BM25 và Hybrid+rerank. Benchmark 2026-10-06 được giữ lại riêng như lịch sử tại Section 7.
 
 
 
@@ -128,7 +128,7 @@ Cần phân định rành mạch 4 khái niệm kỹ thuật:
 Để giúp người đọc dễ tiếp cận tài liệu dù chưa quen thuộc với các thuật ngữ Information Retrieval (IR), dưới đây là giải thích chi tiết các khái niệm nền tảng:
 
 * **Query (Truy vấn / Câu hỏi)**: Câu hỏi bằng ngôn ngữ tự nhiên tiếng Việt do người dùng nhập vào hệ thống (ví dụ: *"Sinh viên sư phạm được hỗ trợ tiền đóng học phí và sinh hoạt phí bao nhiêu một tháng?"*).
-* **Answerable Query (Truy vấn có thể trả lời)**: Câu hỏi mà nội dung căn cứ pháp lý để giải quyết đã tồn tại trong cơ sở dữ liệu của hệ thống. Bộ benchmark `EvalQueryV2` có **95 câu hỏi** loại này.
+* **Answerable Query (Truy vấn có thể trả lời)**: Câu hỏi mà nội dung căn cứ pháp lý để giải quyết đã tồn tại trong cơ sở dữ liệu của hệ thống. Các báo cáo trong batch mới nhất ghi nhận **103 answerable queries** trên tổng số 110 query.
 * **Out-of-Scope Query - OOS (Truy vấn ngoài phạm vi)**: Câu hỏi hỏi về các văn bản pháp luật hoặc lĩnh vực không nằm trong phạm vi cơ sở dữ liệu của chatbot (ví dụ: hỏi về Luật Lao động 2019, Bộ luật Hình sự).
 * **Invalid Query (Truy vấn không hợp lệ / Nhiễu)**: Câu hỏi chứa ký tự ngẫu nhiên vô nghĩa (ví dụ: `asdfghjkl qwerty 12345`) hoặc câu hỏi hoàn toàn lạc đề (ví dụ: giá vàng, thời tiết, tỷ giá ngoại tệ).
 * **Chunk (Đoạn trích dữ liệu)**: Đơn vị văn bản nhỏ nhất được chia cắt từ tài liệu gốc, lưu trữ trong cơ sở dữ liệu và được biểu diễn bằng một vector embedding (toàn bộ corpus hiện có **618 chunks**).
@@ -193,22 +193,22 @@ Phần này giải thích chi tiết từng chỉ số đo lường, bao gồm: 
 ### 4.1. `Hit@K` (Tỷ lệ tìm thấy trong Top-K)
 
 * **Bản chất đo lường**: Xác định xem hệ thống có tìm thấy *ít nhất một* đoạn trích liên quan (`grade >= 2`) trong K kết quả đầu tiên hay không.
-* **Khoảng giá trị / Đơn vị**: `0.0` đến `1.0` (tương ứng `0%` đến `100%`).
+* **Khoảng giá trị / Đơn vị**: Tỷ lệ thập phân từ `0.0` đến `1.0`; số liệu báo cáo không phải phần trăm. Ví dụ `0.7000` là tỷ lệ 0.7, tương đương 70% nếu cần quy đổi.
 * **Ý nghĩa 1 đơn vị**:
   * Đối với một câu hỏi đơn lẻ: Chỉ nhận giá trị nhị phân `1.0` (Thành công - có ít nhất 1 chunk liên quan) hoặc `0.0` (Thất bại - không có chunk liên quan nào).
-  * Đối với toàn bộ tập đánh giá: Là tỷ lệ phần trăm số câu hỏi được giải quyết thành công ở ngưỡng K. Ví dụ: $\text{Hit@5} = 0.70$ nghĩa là có **khoảng 70%** số câu hỏi có ít nhất một đoạn pháp lý đúng nằm trong Top-5 kết quả trả về.
+  * Đối với toàn bộ tập đánh giá: Là tỷ lệ thập phân số câu hỏi được giải quyết thành công ở ngưỡng K. Ví dụ: $\text{Hit@5} = 0.70$ nghĩa là tỷ lệ đo được là 0.70 (tương đương 70%) có ít nhất một đoạn pháp lý đúng trong Top-5.
 * **Công thức tính**:
   $$\text{Hit@K} = \frac{1}{N} \sum_{i=1}^{N} \mathbb{I}\left( \exists c \in \text{Top-K}_i : \text{grade}(c) \ge 2 \right)$$
-  *(với $N = 95$ là tổng số câu hỏi có thể trả lời, $\mathbb{I}$ là hàm chỉ thị).*
+  *(với $N$ là số answerable queries của lần chạy, $\mathbb{I}$ là hàm chỉ thị; batch mới nhất có $N=103$).*
 * **Chiều hướng mong muốn**: Giá trị càng cao càng tốt (tiến gần 1.0).
 * **Ví dụ thực tế**:
   > Câu hỏi về cách làm tròn số tháng công tác (Điều 2 Khoản 1 NĐ 116).
-  > Hệ thống trả về 10 kết quả. Nếu chunk `116-2020-ND-CP-dieu-2-khoan-1` (grade 3) xuất hiện ở Rank 2, thì với $K \ge 2$ ($K=3, 5, 10$), $\text{Hit@K} = 1.0$.
+  > Hệ thống trả về 10 kết quả. Nếu chunk `116-2020-ND-CP-dieu-2-khoan-1` (grade 3) xuất hiện ở Rank 2, thì với $K \ge 2$ ($K=3, 5, 10, 20$), $\text{Hit@K} = 1.0$.
 
 ### 4.2. `Recall@K` (Độ bao phủ / Tỷ lệ thu hồi trong Top-K)
 
 * **Bản chất đo lường**: Tỷ lệ giữa số lượng chunk liên quan (`grade >= 2`) được tìm thấy trong Top-K so với *tổng số chunk liên quan kỳ vọng* của câu hỏi đó.
-* **Khoảng giá trị / Đơn vị**: `0.0` đến `1.0` (`0%` đến `100%`).
+* **Khoảng giá trị / Đơn vị**: Tỷ lệ thập phân từ `0.0` đến `1.0`; không phải phần trăm.
 * **Ý nghĩa 1 đơn vị**:
   * Thể hiện mức độ "thu hồi trọn vẹn" các căn cứ pháp lý.
   * Chỉ số này cực kỳ quan trọng đối với các câu hỏi phức tạp đòi hỏi căn cứ từ nhiều điều khoản (ví dụ: vừa xét điều kiện bồi hoàn theo Điều 6 vừa tính tiền bồi hoàn theo Điều 8).
@@ -228,18 +228,19 @@ Phần này giải thích chi tiết từng chỉ số đo lường, bao gồm: 
 ### 4.3. `Precision@K` (Độ chính xác danh sách Top-K)
 
 * **Bản chất đo lường**: Tỷ lệ giữa số chunk thực sự liên quan (`grade >= 2`) nằm trong Top-K so với tổng số $K$ kết quả mà hệ thống trả về.
-* **Khoảng giá trị / Đơn vị**: `0.0` đến `1.0`.
+* **Khoảng giá trị / Đơn vị**: Tỷ lệ thập phân từ `0.0` đến `1.0`; không phải phần trăm.
 * **Ý nghĩa 1 đơn vị**:
   * Đo lường "mật độ thông tin hữu ích" trong ngữ cảnh gửi tới LLM.
   * Nếu $\text{Precision@5} = 0.40$, nghĩa là trong 5 chunk trả về, trung bình có 2 chunk ($40\%$) là thông tin pháp lý đúng, còn 3 chunk ($60\%$) là thông tin phụ trợ, chunk QA hoặc không liên quan.
 * **Công thức tính**:
   $$\text{Precision@K} = \frac{1}{N} \sum_{i=1}^{N} \frac{|\{c \in \text{Top-K}_i : \text{grade}(c) \ge 2\}|}{K}$$
+  Mẫu số luôn là đúng `K` kể cả khi retriever trả về ít hơn K kết quả; chunk trùng chỉ được tính một lần.
 * **Chiều hướng mong muốn**: Giá trị càng cao càng tốt. Lưu ý rằng khi $K$ tăng, Precision thường giảm do số lượng chunk liên quan thực tế của một câu hỏi pháp lý thường chỉ có từ 1 đến 3 chunks.
 
 ### 4.4. `MRR` (Mean Reciprocal Rank - Thứ hạng nghịch đảo trung bình)
 
-* **Bản chất đo lường**: Đánh giá vị trí xuất hiện của **chunk liên quan đầu tiên** (`grade >= 2`).
-* **Khoảng giá trị / Đơn vị**: `0.0` đến `1.0`.
+* **Bản chất đo lường**: `MRR` là trung bình nghịch đảo thứ hạng của **chunk liên quan đầu tiên** (`grade >= 2`) trong danh sách kết quả trả về. Đây là `MRR`, không phải `MRR@K`.
+* **Khoảng giá trị / Đơn vị**: Điểm thập phân từ `0.0` đến `1.0`; không phải phần trăm hay thứ hạng thô.
 * **Ý nghĩa 1 đơn vị**:
   * Phản ánh năng lực đưa kết quả đúng lên đỉnh danh sách (Rank 1):
     * Chunk đúng đầu tiên ở **Rank 1**: Điểm Reciprocal Rank $= 1/1 = \mathbf{1.0}$
@@ -247,16 +248,16 @@ Phần này giải thích chi tiết từng chỉ số đo lường, bao gồm: 
     * Chunk đúng đầu tiên ở **Rank 3**: Điểm Reciprocal Rank $= 1/3 \approx \mathbf{0.333}$
     * Chunk đúng đầu tiên ở **Rank 5**: Điểm Reciprocal Rank $= 1/5 = \mathbf{0.200}$
     * Chunk đúng đầu tiên ở **Rank 10**: Điểm Reciprocal Rank $= 1/10 = \mathbf{0.100}$
-    * Không tìm thấy chunk đúng nào trong Top-10: Điểm $= \mathbf{0.0}$
+    * Không tìm thấy chunk đúng nào trong danh sách trả về: Điểm $= \mathbf{0.0}$
 * **Công thức tính**:
   $$\text{MRR} = \frac{1}{N} \sum_{i=1}^{N} \frac{1}{\text{rank}_i}$$
-  *(với $\text{rank}_i$ là thứ hạng của chunk có $\text{grade} \ge 2$ xuất hiện sớm nhất trong truy vấn $i$).*
+  *(với $N$ là số answerable queries; $\text{rank}_i$ là thứ hạng của chunk có $\text{grade} \ge 2$ xuất hiện sớm nhất trong query $i$; query không có hit đóng góp 0).*
 * **Chiều hướng mong muốn**: Càng cao càng tốt (tiến gần 1.0). MRR cao chứng tỏ hệ thống thường xuyên xếp đoạn trích quan trọng nhất ngay tại Rank 1 hoặc Rank 2.
 
 ### 4.5. `nDCG@K` (Normalized Discounted Cumulative Gain)
 
 * **Bản chất đo lường**: Thước đo toàn diện nhất về chất lượng xếp hạng có trọng số, thưởng cho hệ thống khi xếp các chunk có độ liên quan cao (`grade = 3`) lên trước các chunk có độ liên quan thấp hơn (`grade = 2, 1`), và phạt nặng nếu đẩy kết quả quan trọng xuống các vị trí thấp.
-* **Khoảng giá trị / Đơn vị**: `0.0` đến `1.0`. Điểm `1.0` là chất lượng xếp hạng hoàn hảo tuyệt đối (Ideal Ranking).
+* **Khoảng giá trị / Đơn vị**: Điểm chuẩn hóa thập phân từ `0.0` đến `1.0`; `1.0` là thứ hạng hoàn hảo theo ground truth. Đây không phải phần trăm.
 * **Cơ chế chiết khấu thứ hạng logarithm (Logarithmic Ranking Discount)**:
   * Trong thực tế, người dùng (và mô hình LLM) luôn chú ý nhiều nhất đến các vị trí đầu tiên. Càng trôi xuống dưới danh sách, giá trị thông tin đóng góp càng suy giảm.
   * Hệ thống áp dụng hệ số phạt $\log_2(i + 1)$ cho vị trí thứ $i$:
@@ -273,13 +274,17 @@ Phần này giải thích chi tiết từng chỉ số đo lường, bao gồm: 
      $$\text{nDCG@K} = \frac{\text{DCG@K}}{\text{IDCG@K}}$$
 * **Chiều hướng mong muốn**: Càng cao càng tốt (tiến gần 1.0).
 
-### 4.6. `Average Top-1 Similarity` (Điểm tương đồng Cosin Top-1 trung bình)
+### 4.6. `Average Top-1 score` (Điểm Top-1 trung bình — diagnostic only)
 
-* **Bản chất đo lường**: Trung bình cộng độ tương đồng cosin giữa vector truy vấn và vector của chunk xếp hạng cao nhất (Rank 1) trên toàn bộ 95 câu hỏi.
-* **Khoảng giá trị / Đơn vị**: Lý thuyết từ `-1.0` đến `1.0`; trong thực nghiệm tìm kiếm vector văn bản pháp luật thường dao động từ `0.40` đến `0.95`.
+* **Bản chất đo lường**: Trung bình điểm của kết quả hạng 1. Tùy phương pháp, đây là cosine similarity (HNSW), BM25 score (BM25) hoặc RRF score (Hybrid).
+* **Đơn vị / khoảng giá trị**: Thang điểm nội bộ của retriever; BM25 không bị giới hạn trong `[0,1]`. Báo cáo không chuẩn hóa các thang điểm này.
 * **Ý nghĩa & Cảnh báo sử dụng**:
-  * Là **tín hiệu chẩn đoán kỹ thuật**: Cho biết khoảng cách phân bố hình học bên trong không gian vector của một mô hình cụ thể.
-  * **Tuyệt đối không dùng để xếp hạng mô hình**: Thang đo khoảng cách giữa các mô hình khác nhau là không tương đương. Mô hình có điểm tương đồng cao chưa chắc đã truy xuất chính xác hơn (xem phân tích đối chứng chi tiết tại Mục 11).
+  * Là **tín hiệu chẩn đoán kỹ thuật**: Phản ánh thang điểm nội bộ của method/model, không phải metric quality.
+  * **Không dùng để xếp hạng model hoặc so sánh giữa các phương pháp**: thang điểm giữa các embedding models, BM25 và RRF không tương đương.
+
+### 4.7. Metric không được báo cáo
+
+Các log và evaluation runner không xuất `MAP@K`/`MAP`. Không đưa MAP vào bảng hoặc kết luận vì đây không phải chỉ số đã được đo trong batch này.
 
 ---
 
@@ -300,11 +305,13 @@ Thuật toán HNSW (Hierarchical Navigable Small World) xây dựng đồ thị 
   * **Ý nghĩa thực tế**: Khi nhận câu hỏi của người dùng, thuật toán HNSW duyệt qua 80 ứng viên tiềm năng trên đồ thị trước khi chọn ra Top-K kết quả cuối cùng. `ef_search = 80` cao hơn đáng kể so với mức mặc định thông thường (40), giúp tối đa hóa khả năng thu hồi (Recall) các điều khoản khó mà chỉ làm tăng độ trễ tìm kiếm thêm vài mili-giây.
 
 ### 5.2. Tham số `Top-K`
-* **Khái niệm**: Số lượng đoạn trích có điểm tương đồng cao nhất được trích xuất từ cơ sở dữ liệu.
-* **Ý nghĩa đánh giá**: Hệ thống truy xuất cố định `Top-10` chunks cho mỗi truy vấn, sau đó tính toán và đối chiếu các chỉ số tại 3 mốc:
+* **`candidate_k`**: Số candidate lấy từ từng nguồn trong Hybrid trước fusion/reranking. Đây không phải evaluation cutoff; batch mới nhất dùng `candidate_k=40`.
+* **`top_k`**: Giới hạn số kết quả cuối trả về cho evaluation; phải không lớn hơn 20. Batch mới nhất dùng `top_k=20` cho HNSW và BM25.
+* **`rerank_top_k`**: Số kết quả giữ lại sau Cross-Encoder. Hybrid batch mới nhất dùng `rerank_top_k=10`, nên danh sách đánh giá thực tế có tối đa 10 kết quả dù `top_k=20`.
+* **Evaluation cutoffs**: Tất cả log mới nhất báo cáo @3, @5, @10 và @20:
   * **`Top-3`**: Đo lường khả năng cô đọng thông tin trong phạm vi ngắn (cực kỳ quan trọng để tiết kiệm context window của LLM).
   * **`Top-5`**: Ngưỡng context tiêu chuẩn thường được đưa vào prompt của RAG Chatbot.
-  * **`Top-10`**: Ngưỡng bao phủ tối đa để đánh giá khả năng không bỏ sót thông tin của mô hình embedding.
+  * **`Top-10`** và **`Top-20`**: Các cutoff dài hơn để đánh giá độ bao phủ; metric vẫn chỉ tính trên kết quả thực tế trả về.
 
 ### 5.3. Chiều vector (Embedding Dimension)
 * **Khái niệm**: Số lượng phần tử số thực (floating-point numbers) trong mảng vector biểu diễn ngữ nghĩa của văn bản.
@@ -314,11 +321,11 @@ Thuật toán HNSW (Hierarchical Navigable Small World) xây dựng đồ thị 
 
 ### 5.4. Độ phủ nhúng (Coverage)
 * **Độ phủ: `618 / 618` (100.0%)**:
-  Toàn bộ 618 đoạn văn bản pháp luật hiện có trong cơ sở dữ liệu đều đã được sinh vector embedding đầy đủ và không có bất kỳ chunk nào mang giá trị NULL ở cột vector của 6 mô hình.
+  Các báo cáo HNSW và Hybrid trong batch mới nhất ghi nhận 618 chunks đã embedded, không có chunk thiếu vector trong cột model tương ứng. BM25 không dùng embedding.
 
 ### 5.5. Thời gian chạy benchmark (Runtime)
-* **Ý nghĩa con số thời gian**: Thời gian đo lường trong log benchmark Hybrid+Rerank 2026-10-06 (từ ~154s đến ~200s) là tổng thời gian thực hiện toàn bộ quy trình: nạp mô hình vào GPU, mã hóa 100 câu hỏi liên tiếp, gửi truy vấn qua mạng tới NeonDB, thực hiện HNSW + BM25 + RRF + CrossEncoder reranking và tính toán metrics đối sánh.
-* **Cảnh báo thống kê**: Con số thời gian ghi nhận từ một lần chạy duy nhất, phụ thuộc vào độ trễ mạng internet tới máy chủ NeonDB và tải phần cứng GPU tại thời điểm đó, không nên được coi là chuẩn đo lường tốc độ tuyệt đối giữa các kiến trúc.
+* **Ý nghĩa con số thời gian**: `Duration` trong log là thời gian tổng của lần chạy evaluation, tính bằng giây (s), không phải độ trễ mỗi query. Batch ngày 22–23/12 ghi nhận HNSW 117.34–148.42s, Hybrid+rerank 440.05–494.90s và BM25 2.11–2.97s (lần BM25 mới nhất 2.55s).
+* **Cảnh báo so sánh**: Thời gian bao gồm cả các bước xử lý theo method/model và chịu ảnh hưởng môi trường; không thể diễn giải thành latency/query hoặc so sánh cô lập tác động reranker.
 
 ---
 
@@ -335,11 +342,13 @@ Toàn bộ **5 mô hình** đều sinh vector **1024 chiều**, sử dụng đ�
 | `jinaai/jina-embeddings-v3-hf` | `jina-v3` | 1024 | `jina` | `embedding_jina_v3` | `neondb` |
 
 > [!NOTE]
-> Top-K và ef_search phụ thuộc vào cấu hình benchmark, không phải cố định theo model. Benchmark mới nhất (2026-10-06) dùng `candidate-k=40`, `top-k=20`, `ef_search=80`, `rerank-top-k=10`. Xem Section 7.1 để biết cấu hình đầy đủ.
+> Top-K và ef_search phụ thuộc vào cấu hình benchmark, không phải cố định theo model. Batch mới nhất (2026-12-22–23) dùng `top_k=20` cho HNSW/BM25; Hybrid dùng `candidate_k=40`, RRF `k=60`, `ef_search=80`, Cross-Encoder và final `top_k=10` (`rerank_top_k=10`). Xem Section 8 để biết cấu hình theo method.
 
 ---
 
-## 7. Cập nhật Benchmark Mới nhất (Sau Dataset Update — 2026-10-06)
+## 7. Benchmark lịch sử (Sau dataset update — 2026-10-06; đã được thay thế)
+
+> Các kết quả trong Section 7 là snapshot lịch sử ngày 2026-10-06, không phải kết quả mới nhất. Dùng Section 8 cho batch 2026-12-22–23. Giữ lại phần này để bảo toàn ngữ cảnh lịch sử và các phân tích đối chiếu tại thời điểm đó.
 
 ### 7.1. Benchmark Configuration
 
@@ -561,3 +570,175 @@ $env:EMBEDDING_MODEL="vnlegal-lal";     python scripts/test_retrieval.py --metho
 > [!NOTE]
 > Alias `vnlegal-lal` (không phải `vietlegal-lal`) là alias hợp lệ cho model `darklethelong/vnlegal-lal`. Xem `scripts/embeddings/model_registry.py` để tra cứu alias chính xác của từng model.
 
+---
+
+## 8. Kết quả mới nhất — batch 2026-12-22–23
+
+### 8.1. Phạm vi, thời điểm và cấu hình đã xác minh
+
+Batch gồm 15 report text trong [`logs/update-23-12-2026/`](../logs/update-23-12-2026/): 5 lần HNSW, 5 lần Hybrid+rerank và 5 lần BM25. Lần hoàn tất mới nhất là Hybrid jina-v3, bắt đầu `2026-12-23 10:47:08`, kết thúc `10:54:28` (`440.23s`). Các report cùng ghi `EvalQueryV2`, 110 queries (103 answerable; 7 OOS/invalid), `min_grade=2`, 618 corpus chunks; các report HNSW/Hybrid ghi coverage `618/618`. Metric tổng hợp dùng 103 answerable queries; OOS/invalid query không thuộc mẫu số các aggregate.
+
+| Method / embedding | Final `top_k` | `candidate_k` | RRF `k` | `ef_search` | Reranker / `rerank_top_k` | Duration |
+|---|---:|---:|---:|---:|---|---:|
+| HNSW / `bge-m3` | 20 | — | — | 80 | — | 117.34s |
+| HNSW / `vietlegal-harrier` | 20 | — | — | 80 | — | 148.42s |
+| HNSW / `vietlegal-e5` | 20 | — | — | 80 | — | 136.86s |
+| HNSW / `jina-v3` | 20 | — | — | 80 | — | 137.94s |
+| HNSW / `vnlegal-lal` | 20 | — | — | 80 | — | 138.13s |
+| BM25 | 20 | — | — | — | — | 2.55s (latest) |
+| Hybrid / `bge-m3` | 10 | 40 per source | 60 | 80 | `BAAI/bge-reranker-v2-m3` / 10 | 440.05s |
+| Hybrid / `vietlegal-harrier` | 10 | 40 per source | 60 | 80 | `BAAI/bge-reranker-v2-m3` / 10 | 494.90s |
+| Hybrid / `vietlegal-e5` | 10 | 40 per source | 60 | 80 | `BAAI/bge-reranker-v2-m3` / 10 | 441.51s |
+| Hybrid / `jina-v3` | 10 | 40 per source | 60 | 80 | `BAAI/bge-reranker-v2-m3` / 10 | 440.23s |
+| Hybrid / `vnlegal-lal` | 10 | 40 per source | 60 | 80 | `BAAI/bge-reranker-v2-m3` / 10 | 452.44s |
+
+`candidate_k=40` là pool đầu vào của fusion/reranker, không phải final cutoff; report Hybrid ghi final `top_k=10` và `rerank_top_k=10`, nên trả tối đa 10 kết quả. Các metric @20 của Hybrid được report tính theo cutoff 20 trên danh sách thực tế tối đa 10: Hit@20 và Recall@20 bằng @10, Precision@20 vẫn chia cố định cho 20, còn nDCG@20 chuẩn hóa theo ideal ở cutoff 20. Không coi Hybrid @20 là so sánh cùng độ dài danh sách với HNSW/BM25 top-20.
+
+### 8.2. Aggregate metrics theo method/model
+
+Các giá trị dưới đây được chép từ phần `Global Metrics` của từng report, giữ nguyên số thập phân gốc và không chuyển thành phần trăm. Tất cả đều là điểm/tỷ lệ trong `[0,1]` trừ các score diagnostic nêu riêng ở 8.4.
+
+#### Hit@K
+
+| Method / embedding | @3 | @5 | @10 | @20 |
+|---|---:|---:|---:|---:|
+| HNSW / `bge-m3` | 0.8350 | 0.8738 | 0.9320 | 0.9612 |
+| HNSW / `vietlegal-harrier` | 0.8350 | 0.8835 | 0.9515 | 0.9709 |
+| HNSW / `vietlegal-e5` | 0.7379 | 0.8252 | 0.9029 | 0.9320 |
+| HNSW / `jina-v3` | 0.6602 | 0.7282 | 0.7961 | 0.8835 |
+| HNSW / `vnlegal-lal` | 0.7184 | 0.7670 | 0.8447 | 0.9029 |
+| BM25 | 0.6699 | 0.7573 | 0.8641 | 0.9029 |
+| Hybrid / `bge-m3` | 0.8252 | 0.8544 | 0.9223 | 0.9223 |
+| Hybrid / `vietlegal-harrier` | 0.8252 | 0.8641 | 0.9223 | 0.9223 |
+| Hybrid / `vietlegal-e5` | 0.8155 | 0.8447 | 0.9126 | 0.9126 |
+| Hybrid / `jina-v3` | 0.8155 | 0.8544 | 0.9320 | 0.9320 |
+| Hybrid / `vnlegal-lal` | 0.8252 | 0.8544 | 0.9223 | 0.9223 |
+
+#### Recall@K
+
+| Method / embedding | @3 | @5 | @10 | @20 |
+|---|---:|---:|---:|---:|
+| HNSW / `bge-m3` | 0.4651 | 0.5498 | 0.6410 | 0.7642 |
+| HNSW / `vietlegal-harrier` | 0.4458 | 0.5121 | 0.6585 | 0.7590 |
+| HNSW / `vietlegal-e5` | 0.3765 | 0.4729 | 0.5771 | 0.6718 |
+| HNSW / `jina-v3` | 0.3283 | 0.4265 | 0.5080 | 0.6084 |
+| HNSW / `vnlegal-lal` | 0.3660 | 0.4066 | 0.5158 | 0.6052 |
+| BM25 | 0.3477 | 0.4374 | 0.5314 | 0.6263 |
+| Hybrid / `bge-m3` | 0.4515 | 0.5193 | 0.6285 | 0.6285 |
+| Hybrid / `vietlegal-harrier` | 0.4515 | 0.5184 | 0.6274 | 0.6274 |
+| Hybrid / `vietlegal-e5` | 0.4496 | 0.5177 | 0.6153 | 0.6153 |
+| Hybrid / `jina-v3` | 0.4467 | 0.5132 | 0.6257 | 0.6257 |
+| Hybrid / `vnlegal-lal` | 0.4523 | 0.5202 | 0.6293 | 0.6293 |
+
+#### Precision@K
+
+| Method / embedding | @3 | @5 | @10 | @20 |
+|---|---:|---:|---:|---:|
+| HNSW / `bge-m3` | 0.4466 | 0.3398 | 0.2117 | 0.1316 |
+| HNSW / `vietlegal-harrier` | 0.4110 | 0.2990 | 0.2117 | 0.1296 |
+| HNSW / `vietlegal-e5` | 0.3560 | 0.2835 | 0.1854 | 0.1170 |
+| HNSW / `jina-v3` | 0.2945 | 0.2427 | 0.1631 | 0.1063 |
+| HNSW / `vnlegal-lal` | 0.3301 | 0.2388 | 0.1641 | 0.1039 |
+| BM25 | 0.3301 | 0.2485 | 0.1631 | 0.1029 |
+| Hybrid / `bge-m3` | 0.4531 | 0.3282 | 0.2068 | 0.1034 |
+| Hybrid / `vietlegal-harrier` | 0.4531 | 0.3262 | 0.2058 | 0.1029 |
+| Hybrid / `vietlegal-e5` | 0.4498 | 0.3243 | 0.2010 | 0.1005 |
+| Hybrid / `jina-v3` | 0.4466 | 0.3262 | 0.2039 | 0.1019 |
+| Hybrid / `vnlegal-lal` | 0.4531 | 0.3301 | 0.2039 | 0.1019 |
+
+#### MRR and nDCG@K
+
+| Method / embedding | MRR | nDCG@3 | nDCG@5 | nDCG@10 | nDCG@20 |
+|---|---:|---:|---:|---:|---:|
+| HNSW / `bge-m3` | 0.7781 | 0.5608 | 0.5782 | 0.6065 | 0.6464 |
+| HNSW / `vietlegal-harrier` | 0.7560 | 0.5349 | 0.5452 | 0.5968 | 0.6294 |
+| HNSW / `vietlegal-e5` | 0.6689 | 0.4601 | 0.4846 | 0.5162 | 0.5530 |
+| HNSW / `jina-v3` | 0.5514 | 0.3728 | 0.4091 | 0.4430 | 0.4806 |
+| HNSW / `vnlegal-lal` | 0.6238 | 0.4247 | 0.4280 | 0.4655 | 0.4962 |
+| BM25 | 0.6208 | 0.4074 | 0.4330 | 0.4676 | 0.5039 |
+| Hybrid / `bge-m3` | 0.7635 | 0.5429 | 0.5468 | 0.5749 | 0.5730 |
+| Hybrid / `vietlegal-harrier` | 0.7626 | 0.5432 | 0.5454 | 0.5750 | 0.5730 |
+| Hybrid / `vietlegal-e5` | 0.7482 | 0.5399 | 0.5431 | 0.5686 | 0.5667 |
+| Hybrid / `jina-v3` | 0.7580 | 0.5394 | 0.5439 | 0.5719 | 0.5700 |
+| Hybrid / `vnlegal-lal` | 0.7568 | 0.5442 | 0.5478 | 0.5736 | 0.5719 |
+
+### 8.3. Kết quả cao nhất quan sát được theo metric
+
+Bảng này nêu cấu hình có giá trị lớn nhất trong các report cho từng metric/cutoff; giá trị là decimal. Riêng @20, Hybrid bị giới hạn bởi `rerank_top_k=10` như đã lưu ý ở trên, nên các giá trị @20 không so sánh trên cùng độ dài danh sách.
+
+| Metric | Giá trị cao nhất | Cấu hình |
+|---|---:|---|
+| Hit@3 | 0.8350 | HNSW `bge-m3` / `vietlegal-harrier` (tie) |
+| Hit@5 | 0.8835 | HNSW `vietlegal-harrier` |
+| Hit@10 | 0.9515 | HNSW `vietlegal-harrier` |
+| Hit@20 | 0.9709 | HNSW `vietlegal-harrier` |
+| Recall@3 | 0.4651 | HNSW `bge-m3` |
+| Recall@5 | 0.5498 | HNSW `bge-m3` |
+| Recall@10 | 0.6585 | HNSW `vietlegal-harrier` |
+| Recall@20 | 0.7642 | HNSW `bge-m3` |
+| Precision@3 | 0.4531 | Hybrid `bge-m3` / `vietlegal-harrier` / `vnlegal-lal` (tie) |
+| Precision@5 | 0.3398 | HNSW `bge-m3` |
+| Precision@10 | 0.2117 | HNSW `bge-m3` / `vietlegal-harrier` (tie) |
+| Precision@20 | 0.1316 | HNSW `bge-m3` |
+| MRR | 0.7781 | HNSW `bge-m3` |
+| nDCG@3 | 0.5608 | HNSW `bge-m3` |
+| nDCG@5 | 0.5782 | HNSW `bge-m3` |
+| nDCG@10 | 0.6065 | HNSW `bge-m3` |
+| nDCG@20 | 0.6464 | HNSW `bge-m3` |
+
+### 8.4. Runtime và diagnostic score
+
+Runtime là tổng thời gian của lần chạy, đơn vị giây; không phải latency mỗi query. `Average Top-1` là diagnostic score trên các thang điểm khác nhau và không dùng để so sánh trực tiếp giữa methods/models.
+
+| Method / embedding | Runtime | Average Top-1 score (diagnostic only) |
+|---|---:|---:|
+| HNSW / `bge-m3` | 117.34s | cosine similarity 0.697291 |
+| HNSW / `vietlegal-harrier` | 148.42s | cosine similarity 0.594671 |
+| HNSW / `vietlegal-e5` | 136.86s | cosine similarity 0.670506 |
+| HNSW / `jina-v3` | 137.94s | cosine similarity 0.728620 |
+| HNSW / `vnlegal-lal` | 138.13s | cosine similarity 0.932307 |
+| BM25 (latest run) | 2.55s | BM25 score 32.392661 |
+| Hybrid / `bge-m3` | 440.05s | RRF score 0.874550 |
+| Hybrid / `vietlegal-harrier` | 494.90s | RRF score 0.874548 |
+| Hybrid / `vietlegal-e5` | 441.51s | RRF score 0.870573 |
+| Hybrid / `jina-v3` | 440.23s | RRF score 0.873157 |
+| Hybrid / `vnlegal-lal` | 452.44s | RRF score 0.874390 |
+
+Năm BM25 reports trong folder có cùng global metrics và top-1 BM25 score; duration dao động 2.11–2.97s. Bảng metric dùng report BM25 mới nhất, kết thúc lúc `2026-12-23 10:47:07`, duration 2.55s. Runtime phụ thuộc việc load model, cơ sở dữ liệu, mạng và môi trường nên chỉ là thời gian quan sát của các lần chạy này, không phải phép đo latency đã chuẩn hóa.
+
+### 8.5. Candidate diagnostics của Hybrid
+
+Mỗi report Hybrid có candidate diagnostics trên 103 answerable queries. “Hits” là số query trong đó source candidate pool có ít nhất một relevant candidate; “only” là số query chỉ một nguồn tìm được relevant candidate; Jaccard là overlap trung bình của candidate sets, dưới dạng tỷ lệ thập phân `[0,1]`. Top-1 match là số query final Hybrid rank-1 trùng với rank-1 của từng nguồn.
+
+| Embedding | HNSW candidate hits | BM25 candidate hits | BM25-only / HNSW-only | Mean Jaccard | Hybrid top-1 matches HNSW / BM25 |
+|---|---:|---:|---:|---:|---:|
+| `bge-m3` | 102/103 | 97/103 | 1 / 6 | 0.3222 | 46/103 / 45/103 |
+| `vietlegal-harrier` | 101/103 | 97/103 | 2 / 6 | 0.2840 | 37/103 / 45/103 |
+| `vietlegal-e5` | 102/103 | 97/103 | 0 / 5 | 0.3141 | 28/103 / 47/103 |
+| `jina-v3` | 100/103 | 97/103 | 3 / 6 | 0.2060 | 21/103 / 45/103 |
+| `vnlegal-lal` | 96/103 | 97/103 | 6 / 5 | 0.2844 | 32/103 / 45/103 |
+
+Các nguồn có candidate bổ trợ nhau, nhưng số liệu candidate không chứng minh fusion/reranker làm tăng chất lượng cuối. Không có Hybrid không-rerank tương ứng trong batch này để cô lập ảnh hưởng của reranker.
+
+### 8.6. Category results — so sánh cùng cấu hình jina-v3
+
+Để tránh trộn embedding models, bảng này chỉ so sánh HNSW jina-v3, BM25 mới nhất và Hybrid jina-v3+reranker trên cùng sáu category trong cùng dataset. Số liệu là các giá trị Hit@10 và Recall@10 lấy từ phần `Per-Category Results` trong report; n là số query/category.
+
+| Category | n | HNSW Jina Hit@10 / Recall@10 | BM25 Hit@10 / Recall@10 | Hybrid Jina Hit@10 / Recall@10 |
+|---|---:|---:|---:|---:|
+| `complex_qa` | 10 | 0.7000 / 0.3175 | 0.9000 / 0.3396 | 1.0000 / 0.5108 |
+| `contextual` | 27 | 0.8148 / 0.5531 | 0.9259 / 0.6528 | 0.8889 / 0.6620 |
+| `exact` | 17 | 0.8824 / 0.7500 | 0.7647 / 0.5735 | 0.8235 / 0.6716 |
+| `multi_chunk` | 16 | 0.8750 / 0.4266 | 0.9375 / 0.3443 | 1.0000 / 0.4570 |
+| `multi_document` | 10 | 0.9000 / 0.3310 | 0.7000 / 0.3530 | 1.0000 / 0.4881 |
+| `semantic` | 23 | 0.6522 / 0.4925 | 0.8696 / 0.6491 | 0.9565 / 0.7763 |
+
+Các kết quả theo category không đồng nhất: Hybrid Jina có Hit@10 cao nhất ở `complex_qa`, `multi_chunk`, `multi_document`, `semantic`; BM25 cao nhất ở `contextual`; HNSW Jina cao nhất ở `exact`. Hybrid Jina có Recall@10 cao nhất ở `complex_qa`, `contextual`, `multi_chunk`, `multi_document`, `semantic`; HNSW Jina ở `exact`. Vì vậy không có một method thắng mọi category và metric.
+
+### 8.7. So sánh và diễn giải
+
+* Ở cutoff @10, các giá trị cao nhất quan sát được trong report đều thuộc HNSW: `vietlegal-harrier` có Hit@10 `0.9515` và Recall@10 `0.6585`; `bge-m3`/`vietlegal-harrier` cùng có Precision@10 `0.2117`, còn `bge-m3` có MRR `0.7781` và nDCG@10 `0.6065`. BM25 là baseline không embedding; Hybrid+rerank đạt các giá trị riêng theo model trong bảng, không nên suy ra tác động riêng của RRF hay reranker.
+* Trên cùng `jina-v3`, Hybrid+rerank cao hơn HNSW ở Hit@3/5/10/20, Recall@3/5/10/20, Precision@3/5/10, MRR và nDCG@3/5/10/20; HNSW cao hơn ở Precision@20. Hybrid @20 bị chặn ở 10 kết quả nên @20 không phải so sánh cùng độ dài danh sách. BM25 nằm giữa hoặc thấp hơn tùy metric; xem bảng aggregate để tránh kết luận chung.
+* Các runtime xác nhận Hybrid+rerank chậm hơn trong những lần chạy này, BM25 nhanh nhất; đây là wall-clock time quan sát được chứ không phải latency/query đã chuẩn hóa. Candidate pool 40 không đồng nghĩa evaluation final top-k 40.
+* Tất cả metric quality là giá trị decimal trong `[0,1]`; không đổi thành phần trăm. `Average Top-1` được ghi bằng cosine/BM25/RRF score tương ứng và không cùng đơn vị. MAP không được tính hoặc xuất trong các report.
+* Các report ghi 7 OOS/invalid query được trả về ở cấp retriever; chúng không thuộc 103 answerable query dùng cho aggregate metrics. Retrieval score không đánh giá hành vi từ chối hay chất lượng generation.
